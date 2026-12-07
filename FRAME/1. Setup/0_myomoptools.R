@@ -3,17 +3,17 @@
 ############################################################################################
 ## Ensure you have Rtools installed on your system before you start
 # Check for and load required packages for creating this local package
-pkg_path = file.path(
+pkg_path <- file.path(
   "P:",
   Sys.getenv("USERNAME"),
   "Projects/myomoptools"
-  )
+)
 
 library(roxygen2)
 
 if (!dir.exists(pkg_path)) {
   dir.create(pkg_path, recursive = TRUE, showWarnings = FALSE)
-  }
+}
 # Create subdirectory for R scripts for each function to be saved in
 dir.create(file.path(pkg_path, "R"), showWarnings = FALSE)
 
@@ -27,44 +27,48 @@ writeLines(
   con = file.path(pkg_path, "R/find_concepts.R"),
   text = '
 #\' Search for concepts using keywords
-#\' 
+#\'
 #\' Look for concepts within the OMOP CDM using keyword searches within the concept_name
-#\' fileds of vocabulary
-#\' 
-#\' @return A lazy table of standard concepts and their concept_ids, etc. Call 
+#\' fields of vocabulary.
+#\'
+#\' @return A lazy table of standard concepts and their concept_ids, etc. Call
 #\'   collect() when ready to materialise
-#\' 
+#\'
 #\' @param cdm A CDM reference object exposing cdm$concept, cdm$concept_ancestor and
-#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of 
+#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of
 #\'   tbl(duckdb_conn, table_name)
 #\' @param keyword A quoted keyword search term e.g. \'diabetes\'
-#\' @param domain OMOP domain name e.g. \'concept\', \'condition_occurrence\'
+#\' @param domain OMOP domain name e.g. \'Condition\', \'Drug\'
 #\' @param vocab_id Name of specific vocabulary dictionary e.g. \'RxNorm\'
-#\' @param standard_only TRUE/FALSE field for standard or non-standard concepts
-#\' 
+#\' @param standard_only Logical; if TRUE, restrict to standard concepts (standard_concept == "S")
+#\'
 #\' @examples
 #\' \\dontrun{
-#\'   diabetes_concepts <- find_concepts("diabetes", domain = "Condition")
-#\'   metformin_rxnorm  <- find_concepts("metformin", vocab_id = "RxNorm")
+#\'   diabetes_concepts <- find_concepts(cdm, "diabetes", domain = "Condition")
+#\'   metformin_rxnorm  <- find_concepts(cdm, "metformin", vocab_id = "RxNorm")
 #\' }
-#\' 
+#\'
+#\' @importFrom dplyr filter select
+#\' @importFrom stringr str_detect
 #\' @export
-find_concepts <- function(cdm = "cdm",
+find_concepts <- function(cdm, # [FIXED] removed invalid default "cdm"
                           keyword,
                           domain        = NULL,
                           vocab_id      = NULL,
                           standard_only = TRUE) {
 
   q <- cdm$concept |>
-    filter(str_detect(tolower(concept_name), tolower(keyword)))
+    dplyr::filter(stringr::str_detect(tolower(concept_name), tolower(keyword))) # [FIXED]
 
-if (standard_only)      q <- q |> filter(standard_concept == "S")
-if (!is.null(domain))   q <- q |> filter(domain_id == domain)
-if (!is.null(vocab_id)) q <- q |> filter(domain_id == vocab_id)
+  if (standard_only)      q <- q |> dplyr::filter(standard_concept == "S") # [FIXED]
+  if (!is.null(domain))   q <- q |> dplyr::filter(domain_id == domain) # [FIXED]
+  if (!is.null(vocab_id)) q <- q |> dplyr::filter(vocabulary_id == vocab_id) # [FIXED] domain_id -> vocabulary_id
 
-q |>
-  select(concept_id, concept_name, domain_id, vocabulary_id, concept_class_id, concept_code,
-          standard_concept, valid_end_date)
+  q |>
+    dplyr::select( # [FIXED]
+      concept_id, concept_name, domain_id, vocabulary_id, concept_class_id, concept_code,
+      standard_concept, valid_end_date
+    )
 }
   '
 )
@@ -76,55 +80,56 @@ writeLines(
   con = file.path(pkg_path, "R/get_descendants.R"),
   text = '
 #\' Find descendants of a specific concept_id
-#\' 
-#\' Specify a concept code within OMOP CDM to find ALL its descendants - including children, 
+#\'
+#\' Specify a concept_id within OMOP CDM to find ALL its descendants - including children,
 #\' grandchildren and so on
-#\' 
-#\' @return A lazy table of descendant concepts and their details. Call collect() when ready 
+#\'
+#\' @return A lazy table of descendant concepts and their details. Call collect() when ready
 #\'   to materialise
-#\' 
+#\'
 #\' @param cdm A CDM reference object exposing cdm$concept, cdm$concept_ancestor and
-#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of 
+#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of
 #\'   tbl(duckdb_conn, table_name)
 #\' @param root_concept_id Concept_id for which you want to see descendants
 #\' @param min_sep Minimum level of descendant separation
 #\' @param max_sep Maximum level of descendant separation - leave NULL for all
-#\' 
+#\'
 #\' @examples
 #\' \\dontrun{
 #\' # Example: All descendants of Type 2 diabetes mellitus
-#\'   t2dm_descendants <- get_descendants(201826)
+#\'   t2dm_descendants <- get_descendants(cdm, 201826)
 #\' }
-#\' 
+#\'
+#\' @importFrom dplyr filter inner_join select
 #\' @export
-get_descendants <- function(cdm = "cdm",
+get_descendants <- function(cdm, # [FIXED] removed invalid default "cdm"
                             root_concept_id,
                             min_sep = 1L,
                             max_sep = NULL) {
   q <- cdm$concept_ancestor |>
-    filter(
+    dplyr::filter( # [FIXED]
       ancestor_concept_id      == root_concept_id,
       min_levels_of_separation >= min_sep
     )
 
   if (!is.null(max_sep)) {
-    q <- q |> filter(min_levels_of_separation <= max_sep)
+    q <- q |> dplyr::filter(min_levels_of_separation <= max_sep) # [FIXED]
   }
 
-q |>
-  inner_join(
-    cdm$concept |> select(concept_id, concept_name, domain_id, vocabulary_id, concept_code),
-    by = c("descendant_concept_id" = "concept_id")
-  ) |>
-  select(
-    descendant_concept_id,
-    concept_name,
-    domain_id,
-    vocabulary_id,
-    concept_code,
-    min_levels_of_separation,
-    max_levels_of_separation
-  )
+  q |>
+    dplyr::inner_join( # [FIXED]
+      cdm$concept |> dplyr::select(concept_id, concept_name, domain_id, vocabulary_id, concept_code), # [FIXED]
+      by = c("descendant_concept_id" = "concept_id")
+    ) |>
+    dplyr::select( # [FIXED]
+      descendant_concept_id,
+      concept_name,
+      domain_id,
+      vocabulary_id,
+      concept_code,
+      min_levels_of_separation,
+      max_levels_of_separation
+    )
 }
   '
 )
@@ -135,52 +140,53 @@ q |>
 writeLines(
   con = file.path(pkg_path, "R/get_ancestors.R"),
   text = '
-#\' Find ascendants of a specific concept_id
-#\' 
-#\' Specifiy a concept code within OMOP CDM to find its ancestor concepts
-#\' 
-#\' @return A lazy table of ancestor concepts and their details. Call collect() when ready to 
+#\' Find ancestors of a specific concept_id
+#\'
+#\' Specify a concept_id within OMOP CDM to find its ancestor concepts
+#\'
+#\' @return A lazy table of ancestor concepts and their details. Call collect() when ready to
 #\'   materialise
 #\'
 #\' @param cdm A CDM reference object exposing cdm$concept, cdm$concept_ancestor and
-#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of 
-#\'   tbl(duckdb_conn, table_name) 
+#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of
+#\'   tbl(duckdb_conn, table_name)
 #\' @param leaf_concept_id Concept_id for which you want to see ancestors
-#\' @param max_sep Specify the number of degrees of separation for ancestors - leave as NULL 
+#\' @param max_sep Specify the number of degrees of separation for ancestors - leave as NULL
 #\'   for ALL ancestors
-#\' 
+#\'
 #\' @examples
-#\' \\dontrun {
+#\' \\dontrun{
 #\' # Example:
-#\'   t2dm_ancestors <- get_ancestors(201826, max_sep = 3L)
+#\'   t2dm_ancestors <- get_ancestors(cdm, 201826, max_sep = 3L)
 #\' }
-#\' 
+#\'
+#\' @importFrom dplyr filter inner_join select
 #\' @export
-get_ancestors <- function(cem = "cdm", leaf_concept_id, max_sep = NULL) {
+get_ancestors <- function(cdm, leaf_concept_id, max_sep = NULL) { # [FIXED] cem -> cdm, removed "cdm" default
 
   q <- cdm$concept_ancestor |>
-    filter(
+    dplyr::filter( # [FIXED]
       descendant_concept_id    == leaf_concept_id,
       min_levels_of_separation >= 1L
     )
 
   if (!is.null(max_sep)) {
-    q <- q |> filter(min_levels_of_separation <= max_sep)
+    q <- q |> dplyr::filter(min_levels_of_separation <= max_sep) # [FIXED]
   }
 
-q |>
-  inner_join(
-    cdm$concept |> select(concept_id, concept_name, domain_id, vocabulary_id, concept_code),
-    by = c("ancestor_concept_id" = "concept_id")
-  ) |>
-  select(
-    ancestor_concept_id,
-    concept_name,
-    domain_id,
-    vocabulary_id,
-    concept_code,
-    min_levels_of_separation
-  )
+  q |>
+    dplyr::inner_join( # [FIXED]
+      cdm$concept |> dplyr::select(concept_id, concept_name, domain_id, vocabulary_id, concept_code), # [FIXED]
+      by = c("ancestor_concept_id" = "concept_id")
+    ) |>
+    dplyr::select( # [FIXED]
+      ancestor_concept_id,
+      concept_name,
+      domain_id,
+      vocabulary_id,
+      concept_code,
+      min_levels_of_separation
+    )
 }
   '
 )
@@ -194,62 +200,63 @@ writeLines(
   con = file.path(pkg_path, "R/map_source_to_standard.R"),
   text = '
 #\' Map a source code to its standard OMOP concept_id
-#\' 
-#\' Takes either a keyword or a source code and maps it to the OMOP standard concept_id 
+#\'
+#\' Takes either a keyword or a source code and maps it to the OMOP standard concept_id
 #\' equivalent
-#\' 
-#\' @return A lazy table of concept mapped terms, ids, etc. Call collect() when ready to 
+#\'
+#\' @return A lazy table of concept mapped terms, ids, etc. Call collect() when ready to
 #\'   materialise
 #\'
 #\' @param cdm A CDM reference object exposing cdm$concept, cdm$concept_ancestor and
-#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of 
+#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of
 #\'   tbl(duckdb_conn, table_name)
 #\' @param source_vocab_id The vocabulary for the code to map e.g. \'Read\'
 #\' @param keyword Specify keyword to search for
 #\' @param source_code Code from the source specified in the source_vocab_id
-#\' 
+#\'
 #\' @examples
 #\' \\dontrun{
-#\'   read2diabetes    <- map_source_to_standard("Read",  keyword = "diabetes")
-#\'   icd10diabetes    <- map_source_to_standard("ICD10", keyword = "diabetes")
-#\'   single_read_code <- map_source_to_standard("Read",  source_code = "C10E.00")
+#\'   read2diabetes    <- map_source_to_standard(cdm, "Read",  keyword = "diabetes")
+#\'   icd10diabetes    <- map_source_to_standard(cdm, "ICD10", keyword = "diabetes")
+#\'   single_read_code <- map_source_to_standard(cdm, "Read",  source_code = "C10E.00")
 #\' }
-#\' 
-#\' 
+#\'
+#\' @importFrom dplyr filter inner_join select
+#\' @importFrom stringr str_detect
 #\' @export
-map_source_to_standard <- function(cdm = "cdm",
+map_source_to_standard <- function(cdm, # [FIXED] removed invalid default "cdm"
                                    source_vocab_id,
                                    keyword     = NULL,
                                    source_code = NULL) {
   src <- cdm$concept |>
-    filter(vocabulary_id == source_vocab_id)
+    dplyr::filter(vocabulary_id == source_vocab_id) # [FIXED]
 
   if (!is.null(keyword)) {
     src <- src |>
-      filter(str_detect(tolower(concept_name), tolower(keyword)))
+      dplyr::filter(stringr::str_detect(tolower(concept_name), tolower(keyword))) # [FIXED]
   }
 
   if (!is.null(source_code)) {
-    src <- src |> filter(concept_code == source_code)
+    src <- src |> dplyr::filter(concept_code == source_code) # [FIXED]
   }
 
   src |>
-    inner_join(
-      cdm$concept_relationship |> filter(relationship_id == "Maps to"),
+    dplyr::inner_join( # [FIXED]
+      cdm$concept_relationship |> dplyr::filter(relationship_id == "Maps to"), # [FIXED]
       by = c("concept_id" = "concept_id_1")
     ) |>
-    inner_join(
+    dplyr::inner_join( # [FIXED]
       cdm$concept |>
-        select(
+        dplyr::select( # [FIXED]
           standard_concept_id   = concept_id,
           standard_concept_name = concept_name,
           standard_domain       = domain_id,
           standard_vocab        = vocabulary_id,
           standard_code         = concept_code
         ),
-      by = c("concept_id_2" = "standcard_concept_id")
+      by = c("concept_id_2" = "standard_concept_id") # [FIXED] standcard_concept_id -> standard_concept_id
     ) |>
-    select(
+    dplyr::select( # [FIXED]
       source_concept_id   = concept_id,
       source_concept_name = concept_name,
       source_code         = concept_code,
@@ -270,45 +277,46 @@ writeLines(
   con = file.path(pkg_path, "R/get_source_codes.R"),
   text = '
 #\' Retrieves source codes from standard OMOP concept_ids
-#\' 
-#\' Takes a standard OMOP concept_id and returns a list of source codes to which it maps. 
-#\' Allows you to give a specific source code if you do no wish to retrieve all
-#\' 
-#\' @return A lazy table of source codes and terms which map to the specified code. 
+#\'
+#\' Takes a standard OMOP concept_id and returns a list of source codes to which it maps.
+#\' Allows you to give a specific source vocabulary if you do not wish to retrieve all
+#\'
+#\' @return A lazy table of source codes and terms which map to the specified code.
 #\'   Call collect() when ready to materialise
 #\'
 #\' @param cdm A CDM reference object exposing cdm$concept, cdm$concept_ancestor and
-#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of 
+#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of
 #\'   tbl(duckdb_conn, table_name)
 #\' @param standard_concept_id A concept_id which is "Standard"
-#\' @param source_vocab_id The code for the source data required e.g. "ICD10"
-#\' 
+#\' @param source_vocab_id The vocabulary_id for the source data required e.g. "ICD10"
+#\'
 #\' @examples
 #\' \\dontrun{
-#\'     t2dm_all_sources <- get_source_codes(201826)
-#\'     t2dm_read_only   <- get_source_codes(201826, source_vocab_id = "Read")
+#\'     t2dm_all_sources <- get_source_codes(cdm, 201826)
+#\'     t2dm_read_only   <- get_source_codes(cdm, 201826, source_vocab_id = "Read")
 #\' }
-#\' 
+#\'
+#\' @importFrom dplyr filter inner_join select
 #\' @export
-get_source_codes <- function(cdm = "cdm",
+get_source_codes <- function(cdm, # [FIXED] removed invalid default "cdm"
                              standard_concept_id,
                              source_vocab_id = NULL) {
   q <- cdm$concept_relationship |>
-    filter(
-      concept_id_2    == stancard_concept_id,
+    dplyr::filter( # [FIXED]
+      concept_id_2    == standard_concept_id, # [FIXED] stancard_concept_id -> standard_concept_id
       relationship_id == "Maps to"
     ) |>
-    inner_join(
-      cdm$concept |> select(concept_id, concept_name, vocabulary_id, concept_code),
+    dplyr::inner_join( # [FIXED]
+      cdm$concept |> dplyr::select(concept_id, concept_name, vocabulary_id, concept_code), # [FIXED]
       by = c("concept_id_1" = "concept_id")
     )
 
-  if (!is.null(source_vocabulary_id)) {
-    q <- q |> filter(vocabulary_id == source_vocabulary_id)
+  if (!is.null(source_vocab_id)) { # [FIXED] source_vocabulary_id -> source_vocab_id
+    q <- q |> dplyr::filter(vocabulary_id == source_vocab_id) # [FIXED]
   }
 
   q |>
-    select(
+    dplyr::select( # [FIXED]
       source_concept_id   = concept_id_1,
       source_concept_name = concept_name,
       source_vocab        = vocabulary_id,
@@ -325,101 +333,103 @@ writeLines(
   con = file.path(pkg_path, "R/get_synonyms.R"),
   text = '
 #\' Alternative names for a concept
-#\' 
-#\' Supply any concept_id and return a table with all the synonyms that match it 
+#\'
+#\' Supply any concept_id and return a table with all the synonyms that match it
 #\' along with their language_concept_id, and concept_synonym_name
-#\' 
-#\' @return A lazy table of all related synonyms to the concept_id specified. Call collect() 
+#\'
+#\' @return A lazy table of all related synonyms to the concept_id specified. Call collect()
 #\'   when ready to materialise
-#\' 
+#\'
 #\' @param cdm A CDM reference object exposing cdm$concept, cdm$concept_ancestor and
-#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of 
+#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of
 #\'   tbl(duckdb_conn, table_name)
-#\' @param concept_ids the concept_id for which you want to retrieve synonyms
-#\' 
+#\' @param concept_ids The concept_id(s) for which you want to retrieve synonyms
+#\'
 #\' @examples
 #\' \\dontrun{
-#\'     t2dm_synonyms <- get_synonyms(201826)
+#\'     t2dm_synonyms <- get_synonyms(cdm, 201826)
 #\' }
-#\' 
+#\'
+#\' @importFrom dplyr filter inner_join select
 #\' @export
-get_synonyms <- function(cdm = "cdm", concept_ids) {
+get_synonyms <- function(cdm, concept_ids) { # [FIXED] removed invalid default "cdm"
   cdm$concept_synonym |>
-    filter(cdm$concept_id %in% concept_ids) |>
-    inner_join(
-      cdm$concept |> select(concept_id, concept_name, vocabulary_id),
-    by = "concept_id"
+    dplyr::filter(concept_id %in% .env$concept_ids) |> # [FIXED] cdm$concept_id -> concept_id
+    dplyr::inner_join( # [FIXED]
+      cdm$concept |> dplyr::select(concept_id, concept_name, vocabulary_id), # [FIXED]
+      by = "concept_id"
     ) |>
-    select(concept_id, concept_name, concept_synonym_name, language_concept_id)
+    dplyr::select(concept_id, concept_name, concept_synonym_name, language_concept_id) # [FIXED]
 }
   '
 )
 
 # ------------------------------------------------------------------------------------------
-# G. Drugs - find all stansdard RxNorm Extension (DM+D) drugs for an RxNorm 'Ingredient'
+# G. Drugs - find all standard RxNorm Extension (DM+D) drugs for an RxNorm \'Ingredient\'
 # ------------------------------------------------------------------------------------------
 writeLines(
   con = file.path(pkg_path, "R/get_drugs_list.R"),
   text = r"(
 #\' Retrieve RxNorm Extension (dm+d) drug concepts from an OMOP CDM
-#\' 
+#\'
 #\' @param cdm A CDM reference object exposing cdm$concept, cdm$concept_ancestor and
-#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of 
+#\'   cdm$concept_relationship as lazy tables. Where cdm contains a list of
 #\'   tbl(duckdb_conn, table_name)
 #\' @param ingredients Character vector of RxNorm ingredient names. Case-insensitive
-#\' @param dose_from_groups Character vector of RxNorm Dose Form Group names to 
-#\'   restrict to (e.g. c("Oral Product", "Inhalation Product")), or "ALL" to apply 
-#\'   no dose form filter. Case-insenstitive. Child dose form groups are automatically 
+#\' @param dose_form_groups Character vector of RxNorm Dose Form Group names to
+#\'   restrict to (e.g. c("Oral Product", "Inhalation Product")), or "ALL" to apply
+#\'   no dose form filter. Case-insensitive. Child dose form groups are automatically
 #\'   included via the concept hierarchy
-#\' @param combination Controls which ingredient profiles are retained: 
-#\'   "single_only"  - Exactly one ingredient; must be one of those specified 
-#\'   "any"          - At least one specified ingredient present; co-ingredients from 
+#\' @param combination Controls which ingredient profiles are retained:
+#\'   "single_only"  - Exactly one ingredient; must be one of those specified
+#\'   "any"          - At least one specified ingredient present; co-ingredients from
 #\'                    outside the list are permitted.
-#\' "specified_only" - Every ingredient in the product must come from the specified list. 
-#\'                    Combinations between specified ingredients are allowed (e.g. 
-#\'                    nifedipine + labetalol if both are specified); combinations with 
+#\'   "specified_only" - Every ingredient in the product must come from the specified list.
+#\'                    Combinations between specified ingredients are allowed (e.g.
+#\'                    nifedipine + labetalol if both are specified); combinations with
 #\'                    any outside ingredient are excluded
-#\' 
+#\'
 #\' @examples
 #\' \\dontrun{
-#\'     # Sngle oral ingredient - the original use case
+#\'     # Single oral ingredient - the original use case
 #\'     oral_nifedipine <- get_drugs_list(
 #\'       cdm              = cdm,
 #\'       ingredients      = "nifedipine",
 #\'       dose_form_groups = "Oral Product",
 #\'       combination      = "single_only")
-#\' 
+#\'
 #\'     # Both ingredients, oral, single products only
 #\'     oral_mono <- get_drugs_list(
 #\'       cdm              = cdm,
 #\'       ingredients      = c("nifedipine", "labetalol"),
 #\'       dose_form_groups = "Oral Product",
 #\'       combination      = "single_only")
-#\' 
+#\'
 #\'     # Allow nifedipine+labetalol combinations but not nifedipine+atenolol
 #\'     oral_specified_combos <- get_drugs_list(
 #\'       cdm              = cdm,
 #\'       ingredients      = c("nifedipine", "labetalol"),
-#\'       dose_form_group  = "Oral Product",
-#\'       combination      = "specified only")
-#\' 
+#\'       dose_form_groups = "Oral Product",
+#\'       combination      = "specified_only")
+#\'
 #\'     # All dose forms, any co-ingredients
 #\'     all_forms_any <- get_drugs_list(
 #\'       cdm              = cdm,
 #\'       ingredients      = c("nifedipine", "labetalol"),
-#\'       dose_form_group  = "ALL",
+#\'       dose_form_groups = "ALL",
 #\'       combination      = "any")
-#\' 
+#\'
 #\'     # Materialise when ready
 #\'     results <- oral_mono |> collect()
 #\' }
-#\' 
-#\' @return A lazy table with columns concept_id, concept_name, concept_class_id, 
+#\'
+#\' @return A lazy table with columns concept_id, concept_name, concept_class_id,
 #\'         vocabulary_id. Call collect() when ready to materialise
-#\' 
+#\'
+#\' @importFrom dplyr distinct filter group_by inner_join select semi_join summarise
 #\' @export
 get_drugs_list <- function(
-  cdm = cdm,
+  cdm, # [FIXED] cdm = cdm -> cdm
   ingredients,
   dose_form_groups = "ALL",
   combination = c("single_only", "any", "specified_only")
@@ -431,140 +441,138 @@ get_drugs_list <- function(
 
   # 1. Target RxNorm ingredient concepts
   target_ingredients <- cdm$concept |>
-    filter(
+    dplyr::filter( # [FIXED]
       tolower(concept_name) %in% .env$ingredients_lc,
       vocabulary_id    == "RxNorm",
-      concept_calss_id == "Ingredient",
+      concept_class_id == "Ingredient", # [FIXED] concept_calss_id -> concept_class_id
       standard_concept == "S",
       is.na(invalid_reason)
     ) |>
-select(ingredient_concept_id = concept_id, ingredient_name = concept_name)
+    dplyr::select(ingredient_concept_id = concept_id, ingredient_name = concept_name) # [FIXED]
 
   # 2. All RxNorm descendants of those ingredients
   rxnorm_descendants <- cdm$concept_ancestor |>
-    inner_join(
+    dplyr::inner_join( # [FIXED]
       target_ingredients,
       by = c("ancestor_concept_id" = "ingredient_concept_id")
     ) |>
-    inner_join(
+    dplyr::inner_join( # [FIXED]
       cdm$concept |>
-        filter(vocabulary_id = "RxNorm", is.na(invalid_reason)) |>
-        select(concept_id),
+        dplyr::filter(vocabulary_id == "RxNorm", is.na(invalid_reason)) |> # [FIXED] = -> ==
+        dplyr::select(concept_id), # [FIXED]
       by = c("descendant_concept_id" = "concept_id")
     ) |>
-    select(rxnorm_bridge_id = descendant_concept_id, ingredient_name)
+    dplyr::select(rxnorm_bridge_id = descendant_concept_id, ingredient_name) # [FIXED]
 
   # 3. Optionally restrict bridge to specified dose form groups
   if (!identical(dose_form_groups, "ALL")) {
     dfg_descendants <- cdm$concept |>
-      filter(
+      dplyr::filter( # [FIXED]
         tolower(concept_name) %in% .env$dose_form_groups_lc,
         concept_class_id == "Dose Form Group",
         vocabulary_id    == "RxNorm"
       ) |>
-      select(ancestor_concept_id = concept_id) |>
-      inner_join(
+      dplyr::select(ancestor_concept_id = concept_id) |> # [FIXED]
+      dplyr::inner_join( # [FIXED]
         cdm$concept_ancestor |>
-          select(ancestor_concept_id, descendant_concept_id),
+          dplyr::select(ancestor_concept_id, descendant_concept_id), # [FIXED]
         by = "ancestor_concept_id"
       ) |>
-      select(dfg_concept_id = descendant_concept_id)
+      dplyr::select(dfg_concept_id = descendant_concept_id) # [FIXED]
 
     rxnorm_bridge <- rxnorm_descendants |>
-      inner_join(
+      dplyr::inner_join( # [FIXED]
         cdm$concept_relationship |>
-          filter(relationship_id == "Has dose form group",
-                  is.na(invalid_reason)) |>
-          inner_join(dfg_descendants,
-                     by = c("concept_id_2" = "dfg_concept_id")) |>
-          select(concept_id_1),
+          dplyr::filter(relationship_id == "Has dose form group", # [FIXED]
+                        is.na(invalid_reason)) |>
+          dplyr::inner_join(dfg_descendants, # [FIXED]
+                             by = c("concept_id_2" = "dfg_concept_id")) |>
+          dplyr::select(concept_id_1), # [FIXED]
         by = c("rxnorm_bridge_id" = "concept_id_1")
       ) |>
-      distinct()
+      dplyr::distinct() # [FIXED]
   } else {
-    rxnorm_bridge <- rxnorm_descendants |> distinct()
+    rxnorm_bridge <- rxnorm_descendants |> dplyr::distinct() # [FIXED]
   }
 
   # 4. RxNorm Extension (dm+d) descendants of bridge concepts
   rxnorm_ext_candidates <- cdm$concept_ancestor |>
-    inner_join(
+    dplyr::inner_join( # [FIXED]
       rxnorm_bridge,
       by = c("ancestor_concept_id" = "rxnorm_bridge_id")
     ) |>
-    inner_join(
+    dplyr::inner_join( # [FIXED]
       cdm$concept |>
-        filter(vocabulary_id == "RxNorm Extension", is.na(invalid_reason)) |>
-        select(concept_id, concept_name, concept_class_id, vocabulary_id),
+        dplyr::filter(vocabulary_id == "RxNorm Extension", is.na(invalid_reason)) |> # [FIXED]
+        dplyr::select(concept_id, concept_name, concept_class_id, vocabulary_id), # [FIXED]
       by = c("descendant_concept_id" = "concept_id")
     ) |>
-    select(concept_id = descendant_concept_id, concept_name, concept_class_id, vocabulary_id,
-           ingredient_name) |>
-    distinct()
+    dplyr::select( # [FIXED]
+      concept_id = descendant_concept_id, concept_name, concept_class_id, vocabulary_id,
+      ingredient_name
+    ) |>
+    dplyr::distinct() # [FIXED]
 
   # 5. Ingredient combination filter
-    rxnorm_std_ingredients <- cdm$concept |>
-      filter(
-        vocabulary_id    == "RxNorm",
-        concept_class_id == "Ingredient",
-        standard_concept == "S"
-      ) |>
-      select(ancestor_concept_id = concept_id)
+  rxnorm_std_ingredients <- cdm$concept |>
+    dplyr::filter( # [FIXED]
+      vocabulary_id    == "RxNorm",
+      concept_class_id == "Ingredient",
+      standard_concept == "S"
+    ) |>
+    dplyr::select(ancestor_concept_id = concept_id) # [FIXED]
 
   if (combination == "any") {
     result <- rxnorm_ext_candidates
   } else if (combination == "single_only") {
-      mono_ids <- cdm$concept_ancestor |>
-        semi_join(
-          rxnorm_ext_candidates,
-          by = c("descendant_concept_id" = "concept_id")
-        ) |>
-        inner_join(rxnorm_std_ingredients, by = "ancestor_concept_id") |>
-        group_by(descendant_concept_id) |>
-        summarise(n_ingredients = n(), .groups = "drop") |>
-        filter(n_ingredients == 1L) |>
-        select(concept_id = descendant_concept_id)
+    mono_ids <- cdm$concept_ancestor |>
+      dplyr::semi_join( # [FIXED]
+        rxnorm_ext_candidates,
+        by = c("descendant_concept_id" = "concept_id")
+      ) |>
+      dplyr::inner_join(rxnorm_std_ingredients, by = "ancestor_concept_id") |> # [FIXED]
+      dplyr::group_by(descendant_concept_id) |> # [FIXED]
+      dplyr::summarise(n_ingredients = dplyr::n(), .groups = "drop") |> # [FIXED]
+      dplyr::filter(n_ingredients == 1L) |> # [FIXED]
+      dplyr::select(concept_id = descendant_concept_id) # [FIXED]
 
-      result <- rxnorm_ext_candidates |>
-        semi_join(mono_ids, by = "concept_id")
-    } else {                                              # specified only
-      # Total ingredient count per candidate concept
-      n_total_ingredients <- cdm$concept_ancestor |>
-        semi_join(
-          rxnorm_ext_candidates,
-          by = c("descendant_concept_id" = "concept_id")
-        ) |>
-        inner_join(rxnorm_std_ingredients, by = "ancestor_concept_id") |>
-        group_by(descendant_concept_id) |>
-        summarise(n_total = n(), .groups = "drop")
+    result <- rxnorm_ext_candidates |>
+      dplyr::semi_join(mono_ids, by = "concept_id") # [FIXED]
+  } else { # specified_only
+    n_total_ingredients <- cdm$concept_ancestor |>
+      dplyr::semi_join( # [FIXED]
+        rxnorm_ext_candidates,
+        by = c("descendant_concept_id" = "concept_id")
+      ) |>
+      dplyr::inner_join(rxnorm_std_ingredients, by = "ancestor_concept_id") |> # [FIXED]
+      dplyr::group_by(descendant_concept_id) |> # [FIXED]
+      dplyr::summarise(n_total = dplyr::n(), .groups = "drop") # [FIXED]
 
-      # Count of those that are from the specified ingredients list
-      n_specified_ingredients <- cdm$concept_ancestor |>
-        semi_join(
-          rxnorm_ext_candidates,
-          by = c("descendat_concept_id" = "concept_id")
-        ) |>
-        inner_join(
-          target_ingredients |>
-            select(ancestor_concept_id = ingredient_concept_id),
-          by = "ancestor_concept_id"
-        ) |>
-        group_by(descendant_concept_id) |>
-        summarise(n_specified = n(), .groups = "drop")
+    n_specified_ingredients <- cdm$concept_ancestor |>
+      dplyr::semi_join( # [FIXED]
+        rxnorm_ext_candidates,
+        by = c("descendant_concept_id" = "concept_id") # [FIXED] descendat_concept_id -> descendant_concept_id
+      ) |>
+      dplyr::inner_join( # [FIXED]
+        target_ingredients |>
+          dplyr::select(ancestor_concept_id = ingredient_concept_id), # [FIXED]
+        by = "ancestor_concept_id"
+      ) |>
+      dplyr::group_by(descendant_concept_id) |> # [FIXED]
+      dplyr::summarise(n_specified = dplyr::n(), .groups = "drop") # [FIXED]
 
-      # Keep only concepts where every ingredient is a specified one (n_total == n_specified 
-      # means no outside ingredients present)
-      specified_only_ids <- n_total_ingredients |>
-        inner_join(n_specified_ingredients, by = "descendant_concept_id") |>
-        filter(n_total == n_specified) |>
-        select(concept_id = descendant_concept_id)
+    specified_only_ids <- n_total_ingredients |>
+      dplyr::inner_join(n_specified_ingredients, by = "descendant_concept_id") |> # [FIXED]
+      dplyr::filter(n_total == n_specified) |> # [FIXED]
+      dplyr::select(concept_id = descendant_concept_id) # [FIXED]
 
-      result <- rxnorm_ext_candidates |>
-        semi_join(specified_only_ids, by = "concept_id")
-    }
+    result <- rxnorm_ext_candidates |>
+      dplyr::semi_join(specified_only_ids, by = "concept_id") # [FIXED]
+  }
 
-    # De-duplicate and return lazy table
-    result |>
-      distinct(concept_id, concept_name, concept_class_id, vocabulary_id)
+  # De-duplicate and return lazy table
+  result |>
+    dplyr::distinct(concept_id, concept_name, concept_class_id, vocabulary_id) # [FIXED]
 }
   )"
 )
@@ -577,24 +585,24 @@ writeLines(
 Package: myomoptools
 Title: Utility Function Tools for Querying OMOP CDM Using Duckdb and dplyr
 Version: 0.0.0.9000
-Authros@R:
+Authors@R:
     person("Mike", "Seaborne", , "m.j.seaborne@swansea.ac.uk",
     role = c("aut", "cre"))
-Description: Contains a collection of tools which utilise dplyr to query duckdb databases containing OMP CDM metadata and vocabulary from Athena. The functions are used to simplify common queries.
+Description: Contains a collection of tools which utilise dplyr to query duckdb databases containing OMOP CDM metadata and vocabulary from Athena. The functions are used to simplify common queries.
 Imports: DBI,
-         tidyverse,
-         dbplyr,
-         duckdb
-License: `use_mit_license()`, `use_gpl3_license()` or friends to pick a license
+         dplyr,
+         stringr,
+         dbplyr
+License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
 '
-  )
+)
 ############################################################################################
 roxygen2::roxygenise(pkg_path)
 r_binary_path <- file.path(R.home("bin"), "R")
 system2(r_binary_path, c("CMD", "INSTALL", shQuote(pkg_path)))
 
-rm(pkg_path, r_binary_path
+rm(pkg_path, r_binary_path) # [FIXED] added missing closing parenthesis
 ############################################################################################
